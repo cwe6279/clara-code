@@ -19,6 +19,7 @@ you <──voice── ESP32 board <──────── "it's done: …" / 
 | Voice host | Speech to text, Clara's conversation model, text to speech | `voice_loop.py`, `talker/`, her character in `faces/clara/` |
 | Relay | Turns Clara's jobs into Claude Code runs; follow-ups, questions, spending caps | `tools/claude_box_relay.py` |
 | Box | The VM Claude Code works in: no sudo, internet but no access to your network | `box/`, guide in [docs/CLARA_BOX.md](docs/CLARA_BOX.md) |
+| Browser extension | Optional: shows Clara the tab you are on when you ask | `browser/`, guide in [docs/BROWSER.md](docs/BROWSER.md) |
 
 Two models are involved. Clara herself is a fast conversational model (any Claude model, or a
 local one) that keeps talk quick. Claude Code is called only for jobs, on Haiku unless you ask
@@ -151,6 +152,8 @@ Wi-Fi for the board and the host, with a check after each one. The short version
   the weather page", "Bring back the expense tracker", "What's in your library?". These are done
   straight away without a Claude Code run, so they cost nothing. Anything less clear-cut goes to
   Claude Code as a normal job.
+- **Show her your screen:** "What's on my screen?" or "Read me this page", once the Clara
+  browser extension is paired ([docs/BROWSER.md](docs/BROWSER.md)). She looks only when asked.
 - **Watch it work:** `clara-box` opens the VM's tmux session; each job is a window.
 - **If she stops answering, or you hear nothing:** **Restart board** on the control page's
   **Boards** tab; if the board is not connected, unplug it and plug it back in. More in

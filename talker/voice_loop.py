@@ -1156,6 +1156,12 @@ def build_parser() -> argparse.ArgumentParser:
                    help="Only these boards may connect: a comma-separated list of their Client-Id (shown when "
                         "a board checks in) or Device-Id (MAC address). Also SATELLITE_ALLOW in .env. "
                         "Default: any device on the network")
+    p.add_argument("--browser-port", type=int, default=8031,
+                   help="Port for the Clara browser extension (browser/): a paired browser shows her the tab you "
+                        "are on when you ask. 0 turns it off. Only for faces with errands or memory (an assistant)")
+    p.add_argument("--browser-host", default="0.0.0.0",
+                   help="Bind address for the browser link (default all interfaces, so a browser on another "
+                        "computer can pair; 127.0.0.1 keeps it to this machine)")
     p.add_argument("--satellite-advertise", default=None,
                    help="Host name or IP the device should connect to (default: the one it reached us on)")
     p.add_argument("--satellite-firmware", default=None,
@@ -1448,6 +1454,20 @@ def main(argv=None) -> int:
     extra_rules += ("\n\nVoice notes: when the person says \"start recording\" you go quiet and their words are "
                     f"recorded until they say \"stop recording\" (at most {args.voice_note_max_min:g} minutes); then "
                     "you are told it was saved. You can record voice notes; never say you cannot.")
+    # The browser link (talker/browser_link.py): a paired browser extension (browser/) shows her the
+    # tab the person is on when they ask. An assistant's feature, not a kiosk's.
+    browser_link = None
+    if args.browser_port and (errands_on or memory_on) and not args.no_vision:
+        from .browser_link import BrowserLink
+        browser_link = BrowserLink(host=args.browser_host, port=args.browser_port,
+                                   load=lambda: local_settings.load().get("browsers") or [],
+                                   save=lambda b: local_settings.save("browsers", b or None))
+        browser_link.start()
+        extra_rules += ("\n\nThe person's web browser: when they ask what is on their screen or in their browser, or "
+                        "to read or summarise the page they are on, write {{screen}} for a look at the tab, or "
+                        "{{screen read}} for the page's text; the result reaches you shortly. Look only when asked. "
+                        "If no browser is paired yet, the Clara browser extension pairs from the Browser tab of "
+                        "the control page.")
     if args.satellite and args.satellite_camera and not args.no_vision:
         extra_rules += ("\n\nYour camera is on the board you live in. Any QR code in a photo is decoded for you "
                         "and arrives as a line 'QR CODE (decoded exactly): ...': read it out or use it, and never send "
@@ -1758,6 +1778,36 @@ def main(argv=None) -> int:
         for _phrase in BOARD_COMMANDS:
             loop.spoken_commands[_phrase] = (lambda ph=_phrase: on_board_wake(ph))
 
+    # The browser: "what's on my screen?" looks at the tab, "read me this page" reads its text. Said
+    # directly they skip the brain (like "take a photo"); the brain can also write {{screen}}.
+    if browser_link is not None:
+        from .board_eyes import make_photo_describer
+        from .browser_link import look_at_browser
+        describe_screen = make_photo_describer(
+            args.vision_backend, claude_model=args.vision_model,
+            ollama_url=args.vision_url or os.environ.get("VISION_OLLAMA_URL", "http://localhost:11434"),
+            ollama_model=args.vision_local_model or os.environ.get("VISION_OLLAMA_MODEL", "gemma4:31b"))
+        browser_link.on_event = lambda kind, text: loop.on_event(kind, text)
+
+        def browser_look(read: bool, question: str = "") -> None:
+            def work():
+                said = look_at_browser(browser_link, describe_screen, read=read, question=question)
+                deadline = time.monotonic() + 20
+                while time.monotonic() < deadline and not loop.announce(said):
+                    time.sleep(0.3)
+            threading.Thread(target=work, daemon=True, name="browser-look").start()
+
+        def screen_action(a):
+            read = a.name == "read"
+            browser_look(read, "" if a.name in ("", "read") else f"{a.name} {a.args}".strip())
+            return None
+        actions.register("screen", screen_action)
+        for _phrase in ("what's on my screen", "what is on my screen", "whats on my screen",
+                        "look at my screen", "look at my browser", "what am i looking at"):
+            loop.spoken_commands[_phrase] = lambda: browser_look(False)
+        for _phrase in ("read me this page", "read this page to me", "read me the page", "read my screen"):
+            loop.spoken_commands[_phrase] = lambda: browser_look(True)
+
     # Voice notes ("start recording" ... "stop recording"): audio and transcript in captures/.
     loop.record_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "captures")
     loop.record_max_s = max(0.25, args.voice_note_max_min) * 60.0
@@ -1960,6 +2010,8 @@ def main(argv=None) -> int:
                              orch=orch, panel=early_panel)
         if panel is not None and satellite is not None:
             panel.boards = satellite
+        if panel is not None:
+            panel.browsers = browser_link
         if panel is not None and runner is not None:
             panel.box_url = lambda: runner.url
         if panel is not None:                     # the Files tab: her photos and scans

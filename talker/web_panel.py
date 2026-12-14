@@ -238,6 +238,7 @@ class WebPanel:
         self.agent = None                 # errands.AgentControl when the face hands work to an agent
         self.dreams_dir: Optional[str] = None   # dream.py reports, listed on the Dreams tab
         self.boards = None                # satellite.SatelliteServer when a board is the mic and speaker
+        self.browsers = None              # browser_link.BrowserLink: paired browser extensions
         self.box_url = None               # () -> the Claude Code relay's address: the Box tab asks it
         self.captures_dir: Optional[str] = None   # her photos and scans: the Files tab's "Captures"
         self.logs_dir: Optional[str] = None       # session logs (conversation transcripts): "Logs"
@@ -578,6 +579,10 @@ class WebPanel:
                         self._json(panel.settings.view())
                     elif u.path == "/api/box":
                         self._json(*panel._box("GET", "/box/apps"))
+                    elif u.path == "/api/browsers":
+                        self._json(panel.browsers.status() if panel.browsers else
+                                   {"error": "the browser link is off (--browser-port 0, no vision, or a face "
+                                             "without errands or memory)"})
                     elif u.path == "/api/boards":
                         self._json(panel.boards.boards() if panel.boards else {"error": "no board in use (--satellite)"})
                     elif u.path == "/api/agent":
@@ -617,6 +622,19 @@ class WebPanel:
                                                   str(body.get("name", ""))))
                     elif u.path.startswith("/api/box/"):
                         self._json(*panel._box("POST", "/box/apps/" + u.path[len("/api/box/"):], body))
+                    elif u.path in ("/api/browsers/pair", "/api/browsers/cancel", "/api/browsers/forget"):
+                        if not panel.browsers:
+                            self._json({"error": "the browser link is off"})
+                        elif u.path.endswith("pair"):
+                            panel.browsers.new_code()
+                            panel.record("browser", "Pair a browser pressed")
+                            self._json(panel.browsers.status())
+                        elif u.path.endswith("cancel"):
+                            panel.browsers.cancel_code()
+                            self._json(panel.browsers.status())
+                        else:
+                            err = panel.browsers.forget(str(body.get("id", "")))
+                            self._json({"error": err} if err else panel.browsers.status())
                     elif u.path == "/api/boards/reboot":
                         self._json(panel.boards.reboot_board() if panel.boards else {"error": "no board in use (--satellite)"})
                         if panel.boards:
@@ -820,7 +838,7 @@ h2{font-size:1.05rem;margin:1.2rem 0 .6rem}#toast{position:fixed;bottom:1rem;rig
 img.snap{max-width:100%;border-radius:8px;border:1px solid var(--line)}
 </style></head><body>
 <header><h1>Talker control</h1><span class="sub" id="who">connecting…</span><span class="sub" id="up"></span></header>
-<nav><button class="on" data-t="status">Status</button><button data-t="tune">Tune</button><button data-t="test">Test setup</button><button data-t="ref">Reference</button><button data-t="wifi">Wi-Fi</button><button data-t="agent">Agent</button><button data-t="boards">Boards</button><button data-t="files">Box Manager</button><button data-t="settings">Settings</button><button data-t="dreams">Dreams</button></nav>
+<nav><button class="on" data-t="status">Status</button><button data-t="tune">Tune</button><button data-t="test">Test setup</button><button data-t="ref">Reference</button><button data-t="wifi">Wi-Fi</button><button data-t="agent">Agent</button><button data-t="boards">Boards</button><button data-t="browser">Browser</button><button data-t="files">Box Manager</button><button data-t="settings">Settings</button><button data-t="dreams">Dreams</button></nav>
 <main>
 <section id="status" class="on">
   <div class="grid" id="cards"></div>
@@ -926,6 +944,18 @@ img.snap{max-width:100%;border-radius:8px;border:1px solid var(--line)}
     <h2>Refused <span class="help">(asked to connect and were turned away)</span></h2><div class="wrap"><table id="bdrefused"></table></div>
   </div>
 </section>
+<section id="browser">
+  <p class="help">Let Clara see the tab you are on when you ask ("what's on my screen?", "read me this page"). Install the Clara extension in Chrome or Edge on any computer on your network, then pair it here. She looks only when asked; the extension's icon shows <b>look</b> while she does, it never shows private windows, and it can be paused or unpaired from its own button.</p>
+  <div id="brOff" class="help" style="display:none"></div>
+  <div id="brOn">
+    <h2>Install the extension</h2>
+    <p class="help">In the browser, open <code>chrome://extensions</code> (Edge: <code>edge://extensions</code>), turn on <b>Developer mode</b>, press <b>Load unpacked</b> and choose the <code>browser</code> folder of clara-code.</p>
+    <h2>Pair</h2>
+    <div class="row"><button class="act primary" id="brPairBtn" onclick="brPair()">Pair a browser</button><span class="help">Then click the Clara icon in the browser's toolbar and paste the line below.</span></div>
+    <div id="brCode" class="card" style="display:none;margin:.4rem 0"><div class="help">Pairing line (works once, for <span id="brLeft"></span>):</div><div class="big" style="font-family:monospace;user-select:all" id="brLine"></div><div class="row"><button class="act" onclick="navigator.clipboard.writeText($('#brLine').textContent).then(()=>toast('copied'))">Copy</button><button class="act" onclick="brCancel()">Cancel</button><span class="help">On the same computer as Clara you can use <code>localhost:<span id="brPort"></span></code> as the address.</span></div></div>
+    <h2>Paired browsers</h2><div class="wrap"><table id="brList"></table></div>
+  </div>
+</section>
 <section id="agent">
   <p class="help">Where this character's <code>{{task ...}}</code> errands go: <code>tools/agent_relay.py</code> on the machine with your agent harness (see <code>tools/AGENT_RELAY.md</code>). Changes apply at once; tasks asked for while no address is set wait and are sent when one is. Saved to <code>settings.json</code> for the next start.</p>
   <div id="agentoff" class="help" style="display:none"></div>
@@ -949,7 +979,7 @@ img.snap{max-width:100%;border-radius:8px;border:1px solid var(--line)}
 <div id="toast"></div>
 <script>
 const $=s=>document.querySelector(s);const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button').forEach(x=>x.classList.remove('on'));b.classList.add('on');document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.id===b.dataset.t));if(b.dataset.t==='ref')loadRef();if(b.dataset.t==='wifi')wifi(false);if(b.dataset.t==='agent')agent(true);if(b.dataset.t==='boards')boards();if(b.dataset.t==='settings')settings();if(b.dataset.t==='files'){if($('#exservers').style.display==='none')flLoad();else box();flUsage()}if(b.dataset.t==='dreams')dreams();});
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button').forEach(x=>x.classList.remove('on'));b.classList.add('on');document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.id===b.dataset.t));if(b.dataset.t==='ref')loadRef();if(b.dataset.t==='wifi')wifi(false);if(b.dataset.t==='agent')agent(true);if(b.dataset.t==='boards')boards();if(b.dataset.t==='browser')browserTab();if(b.dataset.t==='settings')settings();if(b.dataset.t==='files'){if($('#exservers').style.display==='none')flLoad();else box();flUsage()}if(b.dataset.t==='dreams')dreams();});
 async function dreams(){const r=await (await fetch('/api/dreams')).json();$('#dreamlist').innerHTML=(r.reports||[]).length?r.reports.map(n=>`<button class="act" onclick="dreamOpen('${esc(n)}')">${esc(n.replace('.md',''))}</button>`).join(''):'<span class="help">No dreams yet.</span>';if((r.reports||[]).length)dreamOpen(r.reports[0])}
 async function dreamOpen(n){const r=await fetch('/api/dreams/'+encodeURIComponent(n));$('#dreamtext').textContent=r.ok?await r.text():'could not load '+n}
 function toast(m){const t=$('#toast');t.textContent=m;t.style.opacity=1;clearTimeout(t._h);t._h=setTimeout(()=>t.style.opacity=0,2200)}
@@ -1087,6 +1117,18 @@ async function boards(){const r=await (await fetch('/api/boards')).json();
  $('#bdlock').innerHTML=r.open&&c.id?`<button class="act primary" onclick="bdAllow('${esc(c.id)}')">Allow only this board</button><span class="help">every other device is refused from then on</span>`:'';
  $('#bdallowed').innerHTML='<tr><th>board id</th><th></th><th></th></tr>'+(r.allowed.length?r.allowed.map(a=>`<tr><td><code>${esc(a.id)}</code></td><td class="help">${a.current?'the board in use':''}</td><td>${a.locked?'<span class="help">set in .env</span>':`<button class="act" onclick="bdRemove('${esc(a.id)}')">Remove</button>`}</td></tr>`).join(''):'<tr><td class="help" colspan="3">none: any device may connect</td></tr>');
  $('#bdrefused').innerHTML='<tr><th>board id</th><th>address</th><th>last tried</th><th>tries</th><th></th></tr>'+(r.refused.length?r.refused.map(d=>`<tr><td><code>${esc(d.id)}</code>${d.mac&&d.client?'<div class="help">MAC '+esc(d.mac)+'</div>':''}</td><td>${esc(d.ip)}</td><td>${new Date(d.seen*1000).toLocaleTimeString()}</td><td>${d.count}</td><td><button class="act primary" onclick="bdAllow('${esc(d.id)}')">Allow</button></td></tr>`).join(''):'<tr><td class="help" colspan="5">none</td></tr>')}
+let BR_T=null;
+async function browserTab(r){r=r||await (await fetch('/api/browsers')).json();clearTimeout(BR_T);
+ if(r.error){$('#brOn').style.display='none';$('#brOff').style.display='block';$('#brOff').textContent=r.error;return}
+ $('#brOn').style.display='block';$('#brOff').style.display='none';const pr=r.pairing;
+ $('#brCode').style.display=pr?'block':'none';$('#brPairBtn').textContent=pr?'New code':'Pair a browser';
+ if(pr){$('#brLine').textContent=pr.line;$('#brLeft').textContent=Math.ceil(pr.seconds_left/60)+' min';$('#brPort').textContent=r.port}
+ const when=t=>t?new Date(t*1000).toLocaleString():'never';
+ $('#brList').innerHTML='<tr><th>browser</th><th>state</th><th>paired</th><th></th></tr>'+(r.browsers.length?r.browsers.map(b=>`<tr><td>${esc(b.name)}<div class="help"><code>${esc(b.id)}</code></div></td><td>${b.connected?'<span class="ok">connected</span>':'<span class="help">not connected; last seen '+esc(when(b.last_seen))+'</span>'}</td><td class="help">${esc(when(b.paired_at))}</td><td><button class="act" onclick="brForget('${esc(b.id)}','${esc(b.name)}')">Forget</button></td></tr>`).join(''):'<tr><td class="help" colspan="4">none yet</td></tr>');
+ if($('#browser').classList.contains('on'))BR_T=setTimeout(()=>browserTab(),pr?2000:5000)}
+async function brPair(){browserTab(await post('/api/browsers/pair',{}))}
+async function brCancel(){browserTab(await post('/api/browsers/cancel',{}))}
+async function brForget(id,name){if(!confirm('Forget '+name+'? It can no longer show Clara its tabs until it is paired again.'))return;const r=await post('/api/browsers/forget',{id});if(r.error)toast(r.error);else browserTab(r)}
 let BD_BOOT=false;
 async function bdReboot(){if(BD_BOOT)return;if(!confirm('Restart the board? It is away for about half a minute.'))return;
  const st=$('#bdstatus');const show=(cls,h)=>{st.style.display='block';st.innerHTML=`<span class="${cls}">${h}</span>`};

@@ -1,0 +1,50 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root { --bg: #ffffff; --fg: #1f2937; --muted: #6b7280; --line: #e5e7eb; --accent: #7c3aed; --ok: #16a34a; --bad: #b91c1c; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #1f2023; --fg: #e5e7eb; --muted: #9ca3af; --line: #3f3f46; --accent: #a78bfa; --ok: #4ade80; --bad: #f87171; } }
+  body { margin: 0; width: 320px; background: var(--bg); color: var(--fg); font: 14px/1.4 system-ui, sans-serif; }
+  main { padding: 14px 16px 16px; }
+  h1 { font-size: 16px; margin: 0 0 8px; }
+  p { margin: 6px 0; }
+  .muted { color: var(--muted); font-size: 12.5px; }
+  label { display: block; font-size: 12.5px; color: var(--muted); margin: 10px 0 3px; }
+  input[type=text] { box-sizing: border-box; width: 100%; padding: 7px 8px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--fg); font: inherit; }
+  button { margin-top: 12px; padding: 7px 12px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: var(--fg); font: inherit; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
+  .dot.ok { background: var(--ok); }
+  #msg { color: var(--bad); font-size: 12.5px; min-height: 1em; margin-top: 8px; }
+  .switch { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Clara</h1>
+
+  <section id="pair" hidden>
+    <p>Let Clara see the tab you're on when you ask her.</p>
+    <p class="muted">On Clara's control page, open the <b>Browser</b> tab and press <b>Pair a browser</b>. Paste the line it shows here.</p>
+    <label for="line">Pairing line</label>
+    <input type="text" id="line" placeholder="192.168.1.20:8031 K7Q2M9PX" autocomplete="off" spellcheck="false">
+    <label for="name">Name for this browser</label>
+    <input type="text" id="name" maxlength="40">
+    <button class="primary" id="pairbtn">Pair</button>
+  </section>
+
+  <section id="paired" hidden>
+    <div class="row"><span class="dot" id="dot"></span><span id="state">…</span></div>
+    <p class="muted" id="where"></p>
+    <label class="switch"><input type="checkbox" id="allow"> Let Clara look when I ask</label>
+    <p class="muted">She looks only when you ask ("what's on my screen?", "read me this page"); the icon shows <b>look</b> while she does. Private windows are never shown.</p>
+    <button id="unpair">Unpair</button>
+  </section>
+
+  <div id="msg"></div>
+</main>
+<script src="popup.js"></script>
+</body>
+</html>
