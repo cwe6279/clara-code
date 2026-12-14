@@ -26,7 +26,7 @@
   <h1>Clara</h1>
 
   <section id="pair" hidden>
-    <p>Let Clara see the tab you're on when you ask her.</p>
+    <p>Let Clara see the tab you're on, and click and type in it, when you ask her.</p>
     <p class="muted">On Clara's control page, open the <b>Browser</b> tab and press <b>Pair a browser</b>. Paste the line it shows here.</p>
     <label for="line">Pairing line</label>
     <input type="text" id="line" placeholder="192.168.1.20:8031 K7Q2M9PX" autocomplete="off" spellcheck="false">
@@ -39,7 +39,8 @@
     <div class="row"><span class="dot" id="dot"></span><span id="state">…</span></div>
     <p class="muted" id="where"></p>
     <label class="switch"><input type="checkbox" id="allow"> Let Clara look when I ask</label>
-    <p class="muted">She looks only when you ask ("what's on my screen?", "read me this page"); the icon shows <b>look</b> while she does. Private windows are never shown.</p>
+    <label class="switch"><input type="checkbox" id="hands"> Let her click, type and search too</label>
+    <p class="muted">She looks only when you ask ("what's on my screen?", "read me this page"), and acts only on what you ask ("search for…", "click Sign in", "type my address"); the icon shows <b>look</b> or <b>act</b> while she does. Before anything that buys, sends, posts or deletes, she asks you and waits for your spoken yes. She never types into password or card fields, and private windows are never touched. If a page ignores her click, Chrome briefly shows a "started debugging this browser" bar while she presses it for real.</p>
     <button id="unpair">Unpair</button>
   </section>
 

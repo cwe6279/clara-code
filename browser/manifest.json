@@ -1,12 +1,25 @@
 {
   "manifest_version": 3,
-  "name": "Clara: show her this tab",
+  "name": "Clara: your voice assistant in this browser",
   "short_name": "Clara",
-  "version": "0.1.0",
-  "description": "Lets Clara, your voice assistant, see the tab you are on when you ask her (\"what's on my screen?\", \"read me this page\").",
+  "version": "0.2.0",
+  "description": "Lets Clara, your voice assistant, see the tab you are on and click, type, search and submit in it when you ask her (\"what's on my screen?\", \"search for\u2026\", \"click Sign in\").",
   "minimum_chrome_version": "116",
-  "permissions": ["storage", "alarms", "scripting"],
-  "host_permissions": ["<all_urls>"],
-  "background": { "service_worker": "background.js" },
-  "action": { "default_title": "Clara", "default_popup": "popup.html" }
+  "permissions": [
+    "storage",
+    "alarms",
+    "scripting",
+    "debugger",
+    "search"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Clara",
+    "default_popup": "popup.html"
+  }
 }

@@ -1,4 +1,4 @@
-// The popup: pair with Clara (one pasted line), pause, unpair.
+// The popup: pair with Clara (one pasted line), pause looks, turn acting on or off, unpair.
 const $ = (id) => document.getElementById(id);
 
 function defaultName() {
@@ -19,7 +19,7 @@ function parseLine(text) {
 }
 
 async function render() {
-  const s = await chrome.storage.local.get({ server: "", token: "", name: "", paused: false });
+  const s = await chrome.storage.local.get({ server: "", token: "", name: "", paused: false, noActing: false });
   $("pair").hidden = !!s.token;
   $("paired").hidden = !s.token;
   if (!s.token) {
@@ -27,6 +27,8 @@ async function render() {
     return;
   }
   $("allow").checked = !s.paused;
+  $("hands").checked = !s.noActing;
+  $("hands").disabled = s.paused;
   $("where").textContent = `"${s.name}", paired with Clara at ${s.server}`;
   const st = await chrome.runtime.sendMessage({ type: "status" }).catch(() => ({ connected: false, error: "" }));
   $("dot").classList.toggle("ok", !!st.connected && !s.paused);
@@ -60,6 +62,10 @@ $("pairbtn").onclick = async () => {
 $("allow").onchange = async () => {
   await chrome.storage.local.set({ paused: !$("allow").checked });
   setTimeout(render, 400);
+};
+
+$("hands").onchange = async () => {
+  await chrome.storage.local.set({ noActing: !$("hands").checked });
 };
 
 $("unpair").onclick = async () => {

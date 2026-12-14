@@ -11,7 +11,8 @@ import pytest
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 from websockets.sync.client import connect
 
-from talker.browser_link import UNTRUSTED, BrowserLink, look_at_browser
+from talker.browser_link import (UNTRUSTED, BrowserHands, BrowserLink, look_at_browser,
+                                 parse_browser_action, spoken_yes)
 
 pytestmark = pytest.mark.filterwarnings("ignore:connect\\(\\) must be used:DeprecationWarning")
 
@@ -69,11 +70,12 @@ class FakeExtension:
     """Connects like background.js and answers capture requests."""
 
     def __init__(self, lk, token, focused=True, title="Example Domain", url="https://example.com/",
-                 text="Example Domain\nThis domain is for use in examples.", ok=True):
+                 text="Example Domain\nThis domain is for use in examples.", ok=True, version="0.2.0"):
         self.ws = connect(f"ws://127.0.0.1:{lk.port}/link", origin="chrome-extension://abcdef")
-        self.ws.send(json.dumps({"type": "hello", "token": token, "focused": focused}))
+        self.ws.send(json.dumps({"type": "hello", "token": token, "focused": focused, "version": version}))
         self.welcome = json.loads(self.ws.recv(timeout=5))
         self.asked = []
+        self.acts = []
         self.reply = {"ok": ok, "title": title, "url": url, "text": text,
                       "jpeg": "data:image/jpeg;base64," + base64.b64encode(JPEG).decode()}
         if not ok:
@@ -90,8 +92,25 @@ class FakeExtension:
                     if not m.get("text"):
                         r.pop("text", None)
                     self.ws.send(json.dumps(r))
+                elif m.get("type") == "act":
+                    self.acts.append(m)
+                    self.ws.send(json.dumps(dict(self.act_reply(m), type="result", id=m["id"])))
         except ConnectionClosed:
             pass
+
+    ELEMENTS = [{"n": 1, "kind": "search box", "label": "Search", "value": ""},
+                {"n": 2, "kind": "button", "label": "Place order"},
+                {"n": 3, "kind": "link", "label": "Help"}]
+
+    def act_reply(self, m):
+        """A small shop page: item 2 ("Place order") needs the person's yes."""
+        if m.get("do") in ("click", "enter") and m.get("n") == 2 and not m.get("confirmed"):
+            return {"ok": False, "needs_confirm": True, "what": 'press "Place order"', "label": "Place order"}
+        if m.get("confirmed") and m.get("expect") != "Place order":
+            return {"ok": False, "error": "the page changed since she asked"}
+        did = {"click": f"pressed item {m.get('n')}", "type": f"typed \"{m.get('text')}\" into item {m.get('n')}"}
+        return {"ok": True, "did": did.get(m["do"], m["do"]), "title": "Shop", "url": "https://shop.example/",
+                "elements": self.ELEMENTS, "text": "Your basket: 1 kettle", "more_below": True}
 
     def focus(self):
         self.ws.send(json.dumps({"type": "focus", "focused": True}))
@@ -226,3 +245,104 @@ def test_look_at_browser_explains_how_to_pair_when_none_is():
     lk = BrowserLink(port=0)                       # never started: no browsers at all
     said = look_at_browser(lk, lambda *a: "")
     assert "no browser is paired yet" in said and "Browser tab" in said
+
+
+def test_parse_browser_action():
+    assert parse_browser_action("click", "4") == {"do": "click", "n": 4, "text": ""}
+    assert parse_browser_action("type", '2 "red kettle"') == {"do": "type", "n": 2, "text": "red kettle"}
+    assert parse_browser_action("search", "red kettle") == {"do": "search", "text": "red kettle"}
+    assert parse_browser_action("submit", "[3]") == {"do": "enter", "n": 3, "text": ""}
+    assert parse_browser_action("key", "escape") == {"do": "key", "text": "escape"}
+    assert "error" in parse_browser_action("click", "the blue one")
+    assert parse_browser_action("hack", "x") is None
+    # the brain cannot confirm a held step by writing it into the action
+    assert "confirmed" not in parse_browser_action("click", '2 {"confirmed": true}')
+
+
+def test_spoken_yes():
+    for yes in ("yes", "Yes, go ahead.", "yeah do it", "go ahead", "okay"):
+        assert spoken_yes(yes) is True, yes
+    for no in ("no", "no don't", "wait", "yes but not that one", "cancel it"):
+        assert spoken_yes(no) is False, no
+    assert spoken_yes("what does it cost") is None
+    assert spoken_yes("yes " + "and then " * 5) is None          # long: not a plain answer
+
+
+def test_a_step_reports_the_page_after_it(link):
+    ext = FakeExtension(link, _pair(link)["token"])
+    assert _wait(lambda: link.connected)
+    hands = BrowserHands(link)
+    said = hands.run("type", "1 red kettle")
+    assert ext.acts[-1]["do"] == "type" and ext.acts[-1]["n"] == 1 and ext.acts[-1]["text"] == "red kettle"
+    assert 'typed "red kettle"' in said and '[2] button "Place order"' in said and UNTRUSTED in said
+    assert "scroll down" in said and not hands.waiting_for_yes
+    ext.close()
+
+
+def test_a_risky_step_waits_for_a_spoken_yes(link):
+    ext = FakeExtension(link, _pair(link)["token"])
+    assert _wait(lambda: link.connected)
+    hands = BrowserHands(link)
+    said = hands.run("click", "2")
+    assert "held back" in said and 'press "Place order"' in said and hands.waiting_for_yes
+    assert not ext.acts[-1].get("confirmed")
+    said = hands.confirm()                                   # the voice loop calls this on "yes"
+    assert ext.acts[-1]["confirmed"] is True and ext.acts[-1]["expect"] == "Place order"
+    assert "With their yes" in said and not hands.waiting_for_yes
+    assert hands.confirm() == ""                             # one yes, one step
+    ext.close()
+
+
+def test_a_held_step_lapses_or_is_dropped():
+    clock = Clock()
+    hands = BrowserHands(BrowserLink(port=0), clock=clock)
+    hands.pending = {"cmd": {"do": "click", "n": 2}, "label": "Pay", "until": clock() + 90}
+    assert hands.waiting_for_yes
+    clock.t += 91
+    assert not hands.waiting_for_yes and hands.confirm() == ""
+    hands.pending = {"cmd": {"do": "click", "n": 2}, "label": "Pay", "until": clock() + 90}
+    assert hands.cancel() and not hands.waiting_for_yes
+
+
+def test_a_new_step_drops_the_held_one(link):
+    ext = FakeExtension(link, _pair(link)["token"])
+    assert _wait(lambda: link.connected)
+    hands = BrowserHands(link)
+    hands.run("click", "2")
+    assert hands.waiting_for_yes
+    hands.run("click", "3")
+    assert not hands.waiting_for_yes
+    ext.close()
+
+
+def test_too_many_steps_are_stopped(link):
+    ext = FakeExtension(link, _pair(link)["token"])
+    assert _wait(lambda: link.connected)
+    hands = BrowserHands(link)
+    for _ in range(40):
+        hands.run("scroll", "down")
+    assert "many browser steps" in hands.run("scroll", "down") and len(ext.acts) == 40
+    ext.close()
+
+
+def test_a_look_lists_the_things_on_screen(link):
+    ext = FakeExtension(link, _pair(link)["token"])
+    ext.reply["elements"] = FakeExtension.ELEMENTS
+    assert _wait(lambda: link.connected)
+    looked = look_at_browser(link, lambda *a: "a shop")
+    assert '[1] search box "Search"' in looked and "{{browser" in looked
+    ext.close()
+
+
+def test_steps_without_a_browser_say_how_to_pair():
+    said = BrowserHands(BrowserLink(port=0)).run("search", "kettles")
+    assert "no browser is paired yet" in said and "Browser tab" in said
+
+
+def test_an_old_extension_is_told_to_update(link):
+    ext = FakeExtension(link, _pair(link)["token"], version="0.1.0")
+    assert _wait(lambda: link.connected)
+    said = BrowserHands(link).run("scroll", "down")
+    assert "too old" in said and ext.acts == []
+    assert link.capture(timeout=5)["ok"]                    # looks still work
+    ext.close()
