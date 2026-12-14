@@ -1580,6 +1580,7 @@ def main(argv=None) -> int:
     # What the last browser task found, so a {{task}} can use it by writing [browser findings]
     # instead of pasting it into her reply (a long block would be cut off and dropped).
     browser_findings = {"text": "", "at": 0.0}
+    browser_fallback = {"fn": None}               # set once the browser link is up
     last_you = {"text": "", "at": 0.0}
     turn_from = {"kind": "person"}        # what the current reply answers: "person" or "event"
     if errands_on:
@@ -1601,8 +1602,17 @@ def main(argv=None) -> int:
 
         runner = ErrandRunner(agent_url, poll_s=args.errand_poll, sender=m.name,
                               timeout=args.agent_timeout)
+        def goal_news(text):                       # a BLOCKED: part starts the browser fallback at once
+            fn = browser_fallback["fn"]
+            if fn is not None and "BLOCKED:" in text:
+                try:
+                    text = fn(text)
+                except Exception as e:
+                    print(f"[browser] fallback failed to start: {e}")
+            runner.say_later(text)
+
         orch = Orchestrator(runner, planner=make_claude_planner(model=args.planner_model, can=m.errands_can),
-                            announce=runner.say_later, mode=args.errand_mode, on_change=on_goal_change,
+                            announce=goal_news, mode=args.errand_mode, on_change=on_goal_change,
                             state_path=os.path.join(face_dir, "goals.json"))
         runner.on_done, runner.on_fail = orch.on_errand_done, orch.on_errand_failed
         runner.on_needs_input = orch.on_errand_needs_input
@@ -1821,7 +1831,7 @@ def main(argv=None) -> int:
     # directly they skip the brain (like "take a photo"); the brain can also write {{screen}}.
     if browser_link is not None:
         from .board_eyes import make_photo_describer
-        from .browser_errand import BrowserErrand
+        from .browser_errand import BrowserErrand, start_fallback
         from .browser_link import look_at_browser, spoken_yes
         describe_screen = make_photo_describer(
             args.vision_backend, claude_model=args.vision_model,
@@ -1850,6 +1860,7 @@ def main(argv=None) -> int:
                                on_answer=lambda text: browser_findings.update(text=text, at=time.monotonic()),
                                on_event=lambda kind, text: loop.on_event(kind, text))
         actions.register("browser", lambda a: browser_tell(lambda: errand.handle(a.name, a.args)))
+        browser_fallback["fn"] = lambda news: start_fallback(errand, news, browser_link.connected)
 
         def browser_confirm(text: str) -> bool:
             if not errand.waiting_for_yes:

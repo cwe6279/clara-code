@@ -13,7 +13,7 @@ from websockets.sync.client import connect
 
 from types import SimpleNamespace
 
-from talker.browser_errand import TOOLS, BrowserErrand, attach_findings, page_report
+from talker.browser_errand import TOOLS, BrowserErrand, attach_findings, blocked_part, page_report, start_fallback
 from talker.browser_link import UNTRUSTED, BrowserLink, look_at_browser, spoken_yes
 
 pytestmark = pytest.mark.filterwarnings("ignore:connect\\(\\) must be used:DeprecationWarning")
@@ -400,3 +400,29 @@ def test_the_worker_can_read_a_whole_page():
     assert "read" in TOOLS[0]["input_schema"]["properties"]["action"]["enum"]
     report = page_report({"ok": True, "did": "read the whole page", "title": "T", "url": "u", "text": "x" * 9000})
     assert "Text on the page" in report and "x" * 9000 in report
+
+
+NEWS = ('Goal g80f2 "build a St. Barts travel report" finished. Results: (1) The report is on the file drop. '
+        "BLOCKED: Eden Rock (edenrockhotel.com) showed a bot check; saintbarth-tourisme.com needed a sign-in.")
+
+
+def test_a_blocked_box_result_starts_the_browser_at_once(link):
+    ext = FakeExtension(link, _pair(link)["token"])
+    assert _wait(lambda: link.connected)
+    told = []
+    model = FakeModel([("finish", {"answer": "Rates: on request."})])
+    e = BrowserErrand(link, tell=told.append, client_factory=lambda: model, on_event=lambda k, t: None)
+    said = start_fallback(e, NEWS, link.connected)
+    assert "already being fetched in their own browser" in said and "do not ask" in said
+    assert _wait(lambda: told) and "Rates: on request." in told[0] and "[browser findings]" in told[0]
+    first = model.seen[0][0]["content"]
+    assert "St. Barts travel report" in first and "edenrockhotel.com" in first
+    ext.close()
+
+
+def test_no_fallback_without_a_browser_or_a_blocked_part(link):
+    e = BrowserErrand(link, tell=lambda s: None, client_factory=lambda: None, on_event=lambda k, t: None)
+    assert start_fallback(e, NEWS, connected=False) == NEWS and not e.busy
+    plain = 'Goal g1 "x" finished. Results: all good.'
+    assert start_fallback(e, plain, connected=True) == plain and not e.busy
+    assert blocked_part(NEWS).startswith("Eden Rock") and blocked_part(plain) == ""

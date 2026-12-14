@@ -11,7 +11,10 @@ Clara can look at the tab you are on, and do things in it, when you ask her:
   needs something from you (a choice, a sign-in, a code), or needs your yes.
 
 She works in your own browser, with your sign-ins, so sites see a person's browser rather than
-a bot. (Clara's box also has a browser, for errands of its own, but many sites block it.)
+a bot. Clara's box has its own headless browser, which she uses first for research; many sites
+block it, show it a CAPTCHA or want a sign-in. When a box task reports that (a `BLOCKED:` line),
+Clara starts a browser task here for just those sites, without asking, and then has the box add
+what it found to the report.
 
 It takes a small browser extension, in `browser/`, and a one-time pairing. It works in
 Chrome and Edge (version 116 or later), on Clara's own computer or any other on your network.

@@ -161,8 +161,12 @@ async function act(m) {
   return Object.assign({ ok: true, did: did.did }, after);
 }
 
-async function inPage(tabId, func, args) {
-  const [res] = await chrome.scripting.executeScript({ target: { tabId }, func, args: args || [] });
+// Runs at once, even while the page is still loading (Chrome would otherwise wait for it to
+// finish, and a page that never quite does would hold the step until the host gives up).
+async function inPage(tabId, func, args, ms) {
+  const run = chrome.scripting.executeScript({ target: { tabId }, func, args: args || [], injectImmediately: true });
+  const late = new Promise((_, no) => setTimeout(() => no(new Error("the page did not respond (still loading?)")), ms || 10000));
+  const [res] = await Promise.race([run, late]);
   return res ? res.result : undefined;
 }
 
