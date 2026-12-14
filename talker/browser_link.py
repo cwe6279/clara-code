@@ -250,7 +250,7 @@ class BrowserLink:
             return {"ok": False, "error": str(r.get("error") or "the browser could not do that")[:300]}
         return {"ok": True, "did": str(r.get("did") or "")[:300], "title": str(r.get("title") or "")[:300],
                 "url": str(r.get("url") or "")[:2000], "elements": _elements(r.get("elements")),
-                "text": str(r.get("text") or "")[:4000], "more_below": bool(r.get("more_below")),
+                "text": str(r.get("text") or "")[:12000], "more_below": bool(r.get("more_below")),
                 "note": str(r.get("note") or "")[:200]}
 
     # ── server ────────────────────────────────────────────────────

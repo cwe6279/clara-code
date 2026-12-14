@@ -28,9 +28,9 @@ Chrome and Edge (version 116 or later), on Clara's own computer or any other on 
    address.
 3. Ask her "what's on my screen?", or "search for ...".
 
-**Updating from version 0.1:** after pulling, press the reload arrow on the Clara card in
-`chrome://extensions`. Chrome then asks to allow the new permissions (the debugger and
-search, below); you do not need to pair again.
+**Updating:** after pulling, press the reload arrow on the Clara card in `chrome://extensions`.
+From 0.1, Chrome asks to allow the new permissions (the debugger and search, below). You do not
+need to pair again.
 
 The popup shows whether the extension is connected. If Clara restarts, it reconnects by itself
 within about 30 seconds.
@@ -60,6 +60,10 @@ within about 30 seconds.
   scroll, back, forward, reload, a few keys, and a screenshot when layout matters. Each step is
   logged on the control page; nothing is said until it finishes. The icon shows **act** while
   it works.
+- It reads a page whole (all its text and links) instead of scrolling through it, so going
+  through several pages takes a few steps each.
+- What it found can go straight into a report: Clara hands it to her box ("add that to the
+  Paris report") without repeating it, so long findings are never cut off.
 - If it needs something only you know or can do, Clara asks you, and passes your answer back.
   "How's the browser task going?" and "stop the browser task" work too. One task runs at a
   time; a new one replaces the old.

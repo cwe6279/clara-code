@@ -5,7 +5,8 @@
 //                           things on screen she can act on (numbered), and with text: true, the
 //                           page's text (document.body.innerText)
 //   act {id, do, ...}    -> click, type, enter (submit), choose, scroll, back, forward, reload,
-//                           open, search, key or list in the active tab; answers with the page after
+//                           open, search, key, list or read (the whole page) in the active tab;
+//                           answers with the page after
 // Clicks and typing are done in the page first; when a page ignores that (a second try on the
 // same thing, or a key a page must see as real), Chrome's debugger sends real input for a moment,
 // and Chrome shows its "started debugging this browser" bar while it does.
@@ -156,7 +157,7 @@ async function act(m) {
   const did = await doAct(tab, m.do, n, String(m.text || ""), !!m.confirmed, String(m.expect || ""));
   if (!did.ok) return did;
   await flash("act");
-  const after = await settle(did.tabId || tab.id);
+  const after = await settle(did.tabId || tab.id, m.do === "read");
   return Object.assign({ ok: true, did: did.did }, after);
 }
 
@@ -168,6 +169,7 @@ async function inPage(tabId, func, args) {
 async function doAct(tab, what, n, text, confirmed, expect) {
   const id = tab.id;
   if (what === "list") return { ok: true, did: "looked at what is on screen" };
+  if (what === "read") return { ok: true, did: "read the whole page" };
   if (what === "back") { await chrome.tabs.goBack(id).catch(() => {}); return { ok: true, did: "went back a page" }; }
   if (what === "forward") { await chrome.tabs.goForward(id).catch(() => {}); return { ok: true, did: "went forward a page" }; }
   if (what === "reload") { await chrome.tabs.reload(id); return { ok: true, did: "reloaded the page" }; }
@@ -257,7 +259,7 @@ async function doAct(tab, what, n, text, confirmed, expect) {
 }
 
 // After an action: let the page load, then say what is on screen now.
-async function settle(tabId) {
+async function settle(tabId, whole) {
   await sleep(500);
   for (let i = 0; i < 40; i++) {
     const t = await chrome.tabs.get(tabId).catch(() => null);
@@ -269,7 +271,7 @@ async function settle(tabId) {
   const out = { title: (tab && tab.title) || "", url: (tab && tab.url) || "", elements: [], text: "", more_below: false };
   if (!tab || tab.incognito) return out;
   try {
-    const st = await inPage(tab.id, pageState, [80, 2500]);
+    const st = whole ? await inPage(tab.id, pageState, [150, 12000, true]) : await inPage(tab.id, pageState, [80, 2500]);
     if (st) Object.assign(out, { elements: st.elements, text: st.text, more_below: st.more_below });
   } catch (e) { out.note = "a browser page: nothing on it she can act on"; }
   return out;
@@ -298,7 +300,7 @@ async function trustedKey(t, name) {
 }
 
 // ── run inside the page (each must stand alone: no outside names) ─
-function pageState(maxEls, maxText) {
+function pageState(maxEls, maxText, whole) {
   const SEL = 'a[href],button,input:not([type=hidden]),textarea,select,summary,[role=button],[role=link],' +
     '[role=tab],[role=menuitem],[role=checkbox],[role=radio],[role=switch],[role=option],[role=combobox],' +
     '[role=textbox],[role=searchbox],[contenteditable=""],[contenteditable=true]';
@@ -308,7 +310,8 @@ function pageState(maxEls, maxText) {
   for (const el of document.querySelectorAll(SEL)) {
     if (out.length >= maxEls) break;
     const r = el.getBoundingClientRect();
-    if (r.width < 2 || r.height < 2 || r.bottom <= 0 || r.right <= 0 || r.top >= vh || r.left >= vw) continue;
+    if (r.width < 2 || r.height < 2) continue;
+    if (!whole && (r.bottom <= 0 || r.right <= 0 || r.top >= vh || r.left >= vw)) continue;
     const cs = getComputedStyle(el);
     if (cs.visibility === "hidden" || cs.display === "none" || Number(cs.opacity) === 0) continue;
     if (el.disabled || el.closest("[aria-hidden=true],[inert]")) continue;
@@ -350,7 +353,8 @@ function pageState(maxEls, maxText) {
     out.push(item);
   }
   let text = "";
-  if (maxText > 0 && document.body) {
+  if (whole && document.body) text = document.body.innerText.replace(/\n{3,}/g, "\n\n");
+  else if (maxText > 0 && document.body) {
     const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     let node;
     while ((node = walk.nextNode()) && text.length < maxText) {

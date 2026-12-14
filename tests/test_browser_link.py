@@ -13,7 +13,7 @@ from websockets.sync.client import connect
 
 from types import SimpleNamespace
 
-from talker.browser_errand import BrowserErrand
+from talker.browser_errand import TOOLS, BrowserErrand, attach_findings, page_report
 from talker.browser_link import UNTRUSTED, BrowserLink, look_at_browser, spoken_yes
 
 pytestmark = pytest.mark.filterwarnings("ignore:connect\\(\\) must be used:DeprecationWarning")
@@ -375,3 +375,28 @@ def test_an_old_extension_is_told_to_update(link):
     assert "too old" in link.act({"do": "list"})["error"] and ext.acts == []
     assert link.capture(timeout=5)["ok"]                    # looks still work
     ext.close()
+
+
+def test_findings_reach_a_task_without_being_pasted():
+    task, ctx = attach_findings("add [Browser Findings] to the Paris report", "they said yes", "Catacombs; sewer museum")
+    assert task == "add the browser findings given with this task to the Paris report"
+    assert ctx.startswith("they said yes") and "Catacombs; sewer museum" in ctx
+    assert attach_findings("make a chart", "", "x") == ("make a chart", "")
+
+
+def test_a_finished_task_keeps_its_findings(link):
+    ext = FakeExtension(link, _pair(link)["token"])
+    assert _wait(lambda: link.connected)
+    kept = []
+    model = FakeModel([("finish", {"answer": "Eight blurbs."})])
+    e = BrowserErrand(link, tell=lambda s: None, client_factory=lambda: model, on_event=lambda k, t: None,
+                      on_answer=kept.append)
+    e.handle("read", "the eight pages")
+    assert _wait(lambda: kept) and "read the eight pages" in kept[0] and "Eight blurbs." in kept[0]
+    ext.close()
+
+
+def test_the_worker_can_read_a_whole_page():
+    assert "read" in TOOLS[0]["input_schema"]["properties"]["action"]["enum"]
+    report = page_report({"ok": True, "did": "read the whole page", "title": "T", "url": "u", "text": "x" * 9000})
+    assert "Text on the page" in report and "x" * 9000 in report

@@ -1577,6 +1577,9 @@ def main(argv=None) -> int:
         actions.register("note", note_handler)
     runner = None
     orch = None
+    # What the last browser task found, so a {{task}} can use it by writing [browser findings]
+    # instead of pasting it into her reply (a long block would be cut off and dropped).
+    browser_findings = {"text": "", "at": 0.0}
     last_you = {"text": "", "at": 0.0}
     turn_from = {"kind": "person"}        # what the current reply answers: "person" or "event"
     if errands_on:
@@ -1608,7 +1611,10 @@ def main(argv=None) -> int:
             task = f"{a.name} {a.args}".strip()
             if not task:
                 return None
-            g = orch.start_goal(task, context=f"the person had just said: {last_you['text']}" if last_you["text"] else "")
+            context = f"the person had just said: {last_you['text']}" if last_you["text"] else ""
+            from .browser_errand import attach_findings
+            task, context = attach_findings(task, context, browser_findings["text"])
+            g = orch.start_goal(task, context=context)
             print(f"[task] {g.id} goal: {g.text}")
             return None
 
@@ -1637,10 +1643,25 @@ def main(argv=None) -> int:
     if getattr(app, "pipeline", None) is not None:
         app.pipeline.on_action = actions.dispatch
 
-        def on_broken_block(text):                 # never spoken; the person hears it failed
+        broken_told = {"at": -1e9}
+
+        def on_broken_block(text):                 # never spoken; she is told, and tells the person
             from . import incidents
             print(f"[action] broken block, not spoken: {text[:200]}")
             incidents.record("block_dropped", block=text[:400])
+            kind = (re.match(r"\{\{\s*(\w+)", text) or [None, "action"])[1]
+            if time.monotonic() - broken_told["at"] < 60:
+                return                             # once a minute: never a loop of retries
+            broken_told["at"] = time.monotonic()
+            said = (f"Your last {{{{{kind} ...}}}} block was cut off because it was too long, so it did nothing. "
+                    "Tell them in a few words, then try once more with a short block: refer to things instead of "
+                    "pasting them (for what a browser task found, write [browser findings]).")
+
+            def work():
+                deadline = time.monotonic() + 60
+                while time.monotonic() < deadline and not loop.announce(said):
+                    time.sleep(0.3)
+            threading.Thread(target=work, daemon=True, name="broken-block").start()
         app.pipeline.on_broken_block = on_broken_block
 
     stt = None
@@ -1826,6 +1847,7 @@ def main(argv=None) -> int:
         # post or delete waits for the person's own spoken yes, heard here, never written by a model.
         errand = BrowserErrand(browser_link, tell=lambda said: browser_tell(lambda: said, wait_s=300.0),
                                model=args.browser_model, effort=args.browser_effort,
+                               on_answer=lambda text: browser_findings.update(text=text, at=time.monotonic()),
                                on_event=lambda kind, text: loop.on_event(kind, text))
         actions.register("browser", lambda a: browser_tell(lambda: errand.handle(a.name, a.args)))
 
