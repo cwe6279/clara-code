@@ -636,14 +636,21 @@ def _untrusted(text: str) -> str:
 def _spoken(text: str, limit: int = 700) -> str:
     """The answer is already written for the ear (CLAUDE.md); keep it to a few
     sentences and strip any markdown that slipped in."""
+    # A BLOCKED: part (sites the box could not get through, CAPTCHAs, sign-ins) always reaches
+    # Clara, however long the answer: she opens those in the owner's own browser.
+    m = re.search(r"(?im)^[ \t*_>-]*BLOCKED:", text)
+    blocked = ""
+    if m:
+        text, rest = text[:m.start()], text[m.start():]
+        blocked = " " + re.sub(r"\s+", " ", re.sub(r"[*_#`>|]+", "", rest)).strip()[:600]
     t = re.sub(r"`{3}.*?`{3}", " ", text, flags=re.S)
     t = re.sub(r"[*_#`>|]+", "", t)
     t = re.sub(r"\s+", " ", t).strip()
     if len(t) <= limit:
-        return t
+        return t + blocked
     cut = t[:limit]
     end = max(cut.rfind(". "), cut.rfind("? "), cut.rfind("! "))
-    return (cut[:end + 1] if end > limit // 3 else cut.rstrip() + "…") + " The full answer is in the result."
+    return (cut[:end + 1] if end > limit // 3 else cut.rstrip() + "…") + " The full answer is in the result." + blocked
 
 
 def make_handler(relay: Relay, token: str = "", extra_host: str = ""):

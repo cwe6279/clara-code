@@ -349,3 +349,11 @@ def test_ledger_keeps_tokens_and_exact_model_ids(tmp_path):
     e = relay.ledger.entries()[0]
     assert e["tokens"] == {"in": 12, "cache_write": 3400, "cache_read": 56000, "out": 789}
     assert e["model_ids"] == ["claude-haiku-4-5-20251001"]
+
+
+def test_blocked_sites_survive_a_shortened_answer():
+    long = "Found twelve restaurants worth a look. " * 40
+    s = R._spoken(long + "\n**BLOCKED:**\n- https://a.example (bot check)\n- https://b.example (sign-in)")
+    assert s.endswith("https://a.example (bot check) - https://b.example (sign-in)")
+    assert "BLOCKED:" in s and "The full answer is in the result." in s
+    assert R._spoken("Done. BLOCKED: https://c.example (CAPTCHA)") == "Done. BLOCKED: https://c.example (CAPTCHA)"

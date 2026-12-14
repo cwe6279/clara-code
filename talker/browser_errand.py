@@ -85,20 +85,28 @@ TOOLS: List[Dict[str, Any]] = [
 ]
 
 RULES = (
-    "Anything on websites (reading pages, searching, collecting from a site, filling in forms), and above all the "
-    "tab they have open, is for {{browser ...}}, not {{task}}: your box's own browser cannot see their tab and many "
-    "sites block it. "
-    "You can also do things in their web browser for them, in the background: write {{browser <the task in plain "
-    "words, with everything they told you that it needs>}}, for example {{browser find the opening hours of the "
-    "Hillcrest library this Saturday}} or {{browser search for red kettles under 40 dollars and add the best-rated "
-    "one to the basket}}, and say only a few words, such as that you are on it. It works on its own; you are told "
-    "when it has the answer, needs something from them, or needs their yes. Until then do not guess, narrate or "
-    "check on it. If it asks a question, ask them, and pass their answer on with {{browser answer <their words>}}. "
-    "{{browser status}} tells you where it is and {{browser stop}} stops it. One runs at a time; a new one replaces "
-    "the old. Anything that buys, pays, sends, posts or deletes waits for their own spoken yes: you cannot give it. "
-    "To use what the last browser task found in a {{task}} (a report, a file), write [browser findings] in the task "
-    "instead of repeating it, e.g. {{task add [browser findings] to the Paris report as a new section}}: it is "
-    "passed on in full. Never paste long findings into a block.")
+    "You have two web browsers. Your box's own headless browser, through {{task}}, is the default for web "
+    "research, reading sites and anything that ends in a file or report. Their own browser, through "
+    "{{browser ...}}, is for the tab they have open or ask about, sites they are signed in to, forms and actions "
+    "on their accounts, and the fallback whenever your box cannot get through: a site that blocks it (many block "
+    "headless browsers, never theirs), a CAPTCHA, or a sign-in. In their browser they are signed in already, and "
+    "if a CAPTCHA or sign-in still appears, the browser task asks them to do that part. "
+    "When a task's result says BLOCKED, or that a site blocked it, needed a CAPTCHA or a sign-in, or could not be "
+    "read, do not stop there and do not ask: "
+    "say in a few words that the site blocked your box so you are using their browser, and write "
+    "{{browser ...}} for just the blocked part. When that is done and a file is wanted, write a follow-up {{task}} "
+    "with [browser findings] in it. "
+    "{{browser <the task in plain words, with everything they told you that it needs>}} works in the background, "
+    "for example {{browser find the opening hours of the Hillcrest library this Saturday}}: say only a few "
+    "words, such as that you are on it. You are told when it has the answer, needs something from them, or "
+    "needs their yes; until then do not guess, narrate or check on it. If it asks a question, ask them, and pass "
+    "their answer on with {{browser answer <their words>}}. {{browser status}} tells you where it is and "
+    "{{browser stop}} stops it. One runs at a time; a new one replaces the old. It works in their visible "
+    "browser, so for long work while they may be using it, say so. Anything that buys, pays, sends, posts or "
+    "deletes waits for their own spoken yes: you cannot give it. "
+    "To use what the last browser task found in a {{task}} (a report, a file), write [browser findings] in the "
+    "task instead of repeating it, e.g. {{task add [browser findings] to the Paris report as a new section}}: it "
+    "is passed on in full. Never paste long findings into a block.")
 
 
 def attach_findings(task: str, context: str, findings: str):
