@@ -154,9 +154,9 @@ Wi-Fi for the board and the host, with a check after each one. The short version
   Claude Code as a normal job.
 - **Show her your screen:** "What's on my screen?" or "Read me this page", once the Clara
   browser extension is paired ([docs/BROWSER.md](docs/BROWSER.md)). She looks only when asked.
-- **Let her use your browser:** "Search for ...", "click Sign in", "type my name in the name
-  box", "submit it". She asks first, and waits for your spoken yes, before anything that could
-  buy, send, post or delete.
+- **Let her use your browser:** "Find the opening hours of ...", "search for ... and add the
+  best one to my basket". She works in the background and speaks up when she has the answer or
+  needs you, and waits for your spoken yes before anything that could buy, send, post or delete.
 - **Watch it work:** `clara-box` opens the VM's tmux session; each job is a window.
 - **If she stops answering, or you hear nothing:** **Restart board** on the control page's
   **Boards** tab; if the board is not connected, unplug it and plug it back in. More in

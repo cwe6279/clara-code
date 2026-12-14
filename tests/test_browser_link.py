@@ -11,8 +11,10 @@ import pytest
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 from websockets.sync.client import connect
 
-from talker.browser_link import (UNTRUSTED, BrowserHands, BrowserLink, look_at_browser,
-                                 parse_browser_action, spoken_yes)
+from types import SimpleNamespace
+
+from talker.browser_errand import BrowserErrand
+from talker.browser_link import UNTRUSTED, BrowserLink, look_at_browser, spoken_yes
 
 pytestmark = pytest.mark.filterwarnings("ignore:connect\\(\\) must be used:DeprecationWarning")
 
@@ -247,18 +249,6 @@ def test_look_at_browser_explains_how_to_pair_when_none_is():
     assert "no browser is paired yet" in said and "Browser tab" in said
 
 
-def test_parse_browser_action():
-    assert parse_browser_action("click", "4") == {"do": "click", "n": 4, "text": ""}
-    assert parse_browser_action("type", '2 "red kettle"') == {"do": "type", "n": 2, "text": "red kettle"}
-    assert parse_browser_action("search", "red kettle") == {"do": "search", "text": "red kettle"}
-    assert parse_browser_action("submit", "[3]") == {"do": "enter", "n": 3, "text": ""}
-    assert parse_browser_action("key", "escape") == {"do": "key", "text": "escape"}
-    assert "error" in parse_browser_action("click", "the blue one")
-    assert parse_browser_action("hack", "x") is None
-    # the brain cannot confirm a held step by writing it into the action
-    assert "confirmed" not in parse_browser_action("click", '2 {"confirmed": true}')
-
-
 def test_spoken_yes():
     for yes in ("yes", "Yes, go ahead.", "yeah do it", "go ahead", "okay"):
         assert spoken_yes(yes) is True, yes
@@ -268,81 +258,120 @@ def test_spoken_yes():
     assert spoken_yes("yes " + "and then " * 5) is None          # long: not a plain answer
 
 
-def test_a_step_reports_the_page_after_it(link):
+class FakeModel:
+    """Plays the worker model: a script of tool calls, one per turn; records what it was sent."""
+
+    def __init__(self, script):
+        self.script = list(script)
+        self.seen = []
+        self.beta = SimpleNamespace(messages=SimpleNamespace(create=self.create))
+
+    def create(self, **kw):
+        self.seen.append([m for m in kw["messages"]])
+        name, args = self.script.pop(0)
+        use = SimpleNamespace(type="tool_use", id=f"t{len(self.seen)}", name=name, input=args)
+        return SimpleNamespace(content=[use], stop_reason="tool_use")
+
+
+def _errand(link, script):
+    told = []
+    model = FakeModel(script)
+    e = BrowserErrand(link, tell=told.append, client_factory=lambda: model, on_event=lambda k, t: None)
+    return e, told, model
+
+
+def _step(action, n=0, text=""):
+    return ("browser_step", {"action": action, "n": n, "text": text})
+
+
+def test_a_task_runs_quietly_and_speaks_once_when_done(link):
     ext = FakeExtension(link, _pair(link)["token"])
     assert _wait(lambda: link.connected)
-    hands = BrowserHands(link)
-    said = hands.run("type", "1 red kettle")
-    assert ext.acts[-1]["do"] == "type" and ext.acts[-1]["n"] == 1 and ext.acts[-1]["text"] == "red kettle"
-    assert 'typed "red kettle"' in said and '[2] button "Place order"' in said and UNTRUSTED in said
-    assert "scroll down" in said and not hands.waiting_for_yes
+    e, told, model = _errand(link, [_step("type", 1, "red kettle"), _step("enter", 1),
+                                    ("finish", {"answer": "The best one is the Brio, 35 dollars."})])
+    assert e.handle("find", "a red kettle") == ""
+    assert _wait(lambda: not e.busy)
+    assert len(told) == 1 and "Brio" in told[0] and "done" in told[0]          # one announcement, at the end
+    assert [m["do"] for m in ext.acts] == ["list", "type", "enter"]
+    assert "a red kettle" in model.seen[0][0]["content"] and UNTRUSTED in model.seen[1][-1]["content"][0]["content"]
     ext.close()
 
 
 def test_a_risky_step_waits_for_a_spoken_yes(link):
     ext = FakeExtension(link, _pair(link)["token"])
     assert _wait(lambda: link.connected)
-    hands = BrowserHands(link)
-    said = hands.run("click", "2")
-    assert "held back" in said and 'press "Place order"' in said and hands.waiting_for_yes
-    assert not ext.acts[-1].get("confirmed")
-    said = hands.confirm()                                   # the voice loop calls this on "yes"
+    e, told, model = _errand(link, [_step("click", 2), ("finish", {"answer": "Ordered."})])
+    e.handle("order", "the kettle")
+    assert _wait(lambda: e.waiting_for_yes)
+    assert len(told) == 1 and 'press "Place order"' in told[0] and not ext.acts[-1].get("confirmed")
+    assert e.yes()                                         # the voice loop heard "yes"
+    assert _wait(lambda: not e.busy)
     assert ext.acts[-1]["confirmed"] is True and ext.acts[-1]["expect"] == "Place order"
-    assert "With their yes" in said and not hands.waiting_for_yes
-    assert hands.confirm() == ""                             # one yes, one step
+    assert "Ordered." in told[-1]
     ext.close()
 
 
-def test_a_held_step_lapses_or_is_dropped():
-    clock = Clock()
-    hands = BrowserHands(BrowserLink(port=0), clock=clock)
-    hands.pending = {"cmd": {"do": "click", "n": 2}, "label": "Pay", "until": clock() + 90}
-    assert hands.waiting_for_yes
-    clock.t += 91
-    assert not hands.waiting_for_yes and hands.confirm() == ""
-    hands.pending = {"cmd": {"do": "click", "n": 2}, "label": "Pay", "until": clock() + 90}
-    assert hands.cancel() and not hands.waiting_for_yes
-
-
-def test_a_new_step_drops_the_held_one(link):
+def test_a_no_leaves_the_risky_step_undone(link):
     ext = FakeExtension(link, _pair(link)["token"])
     assert _wait(lambda: link.connected)
-    hands = BrowserHands(link)
-    hands.run("click", "2")
-    assert hands.waiting_for_yes
-    hands.run("click", "3")
-    assert not hands.waiting_for_yes
+    e, told, model = _errand(link, [_step("click", 2), ("finish", {"answer": "Not ordered."})])
+    e.handle("order", "the kettle")
+    assert _wait(lambda: e.waiting_for_yes)
+    assert e.no()
+    assert _wait(lambda: not e.busy)
+    assert not any(m.get("confirmed") for m in ext.acts)
+    assert "said no" in model.seen[-1][-1]["content"][0]["content"]
     ext.close()
 
 
-def test_too_many_steps_are_stopped(link):
+def test_the_brain_cannot_say_yes(link):
     ext = FakeExtension(link, _pair(link)["token"])
     assert _wait(lambda: link.connected)
-    hands = BrowserHands(link)
-    for _ in range(40):
-        hands.run("scroll", "down")
-    assert "many browser steps" in hands.run("scroll", "down") and len(ext.acts) == 40
+    e, told, model = _errand(link, [_step("click", 2), ("finish", {"answer": "x"})])
+    e.handle("order", "the kettle")
+    assert _wait(lambda: e.waiting_for_yes)
+    assert "No browser task is waiting for an answer" in e.handle("answer", "yes")   # {{browser answer yes}}
+    assert e.waiting_for_yes and not any(m.get("confirmed") for m in ext.acts)
+    e.stop()
     ext.close()
 
 
-def test_a_look_lists_the_things_on_screen(link):
+def test_a_question_goes_to_the_person_and_their_answer_comes_back(link):
     ext = FakeExtension(link, _pair(link)["token"])
-    ext.reply["elements"] = FakeExtension.ELEMENTS
     assert _wait(lambda: link.connected)
-    looked = look_at_browser(link, lambda *a: "a shop")
-    assert '[1] search box "Search"' in looked and "{{browser" in looked
+    e, told, model = _errand(link, [("ask_person", {"question": "Which colour?"}), ("finish", {"answer": "Done."})])
+    e.handle("buy", "a kettle")
+    assert _wait(lambda: told and "Which colour?" in told[0])
+    assert e.handle("answer", "the red one") == ""
+    assert _wait(lambda: not e.busy)
+    assert model.seen[-1][-1]["content"][0]["content"] == "The person said: the red one"
     ext.close()
 
 
-def test_steps_without_a_browser_say_how_to_pair():
-    said = BrowserHands(BrowserLink(port=0)).run("search", "kettles")
-    assert "no browser is paired yet" in said and "Browser tab" in said
+def test_status_stop_and_a_new_task_replacing_the_old(link):
+    ext = FakeExtension(link, _pair(link)["token"])
+    assert _wait(lambda: link.connected)
+    e, told, model = _errand(link, [("ask_person", {"question": "Which?"})])
+    e.handle("first", "task")
+    assert _wait(lambda: told)
+    assert "first task" in e.status() and "waiting for their answer" in e.status()
+    model.script = [("finish", {"answer": "second done"})]
+    assert "stopped" in e.handle("second", "task")
+    assert _wait(lambda: not e.busy) and "second done" in told[-1]
+    assert "No browser task" in e.handle("stop", "")
+    ext.close()
+
+
+def test_a_task_without_a_browser_says_how_to_pair():
+    told = []
+    e = BrowserErrand(BrowserLink(port=0), tell=told.append, client_factory=lambda: None, on_event=lambda k, t: None)
+    e.handle("find", "kettles")
+    assert _wait(lambda: told) and "no browser is paired yet" in told[0] and "Browser tab" in told[0]
 
 
 def test_an_old_extension_is_told_to_update(link):
     ext = FakeExtension(link, _pair(link)["token"], version="0.1.0")
     assert _wait(lambda: link.connected)
-    said = BrowserHands(link).run("scroll", "down")
-    assert "too old" in said and ext.acts == []
+    assert "too old" in link.act({"do": "list"})["error"] and ext.acts == []
     assert link.capture(timeout=5)["ok"]                    # looks still work
     ext.close()

@@ -1172,6 +1172,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--browser-port", type=int, default=8031,
                    help="Port for the Clara browser extension (browser/): a paired browser shows her the tab you "
                         "are on when you ask. 0 turns it off. Only for faces with errands or memory (an assistant)")
+    p.add_argument("--browser-model", default="claude-opus-5-5",
+                   help="Model that does browser tasks in the background ({{browser ...}}); default claude-opus-5-5")
+    p.add_argument("--browser-effort", default="low", choices=["low", "medium", "high", "xhigh", "max"],
+                   help="Effort for --browser-model: low keeps each step quick (default low)")
     p.add_argument("--browser-host", default="0.0.0.0",
                    help="Bind address for the browser link (default all interfaces, so a browser on another "
                         "computer can pair; 127.0.0.1 keeps it to this machine)")
@@ -1471,7 +1475,8 @@ def main(argv=None) -> int:
     # tab the person is on when they ask. An assistant's feature, not a kiosk's.
     browser_link = None
     if args.browser_port and (errands_on or memory_on) and not args.no_vision:
-        from .browser_link import BROWSER_RULES, BrowserLink
+        from .browser_errand import RULES as BROWSER_RULES
+        from .browser_link import BrowserLink
         browser_link = BrowserLink(host=args.browser_host, port=args.browser_port,
                                    load=lambda: local_settings.load().get("browsers") or [],
                                    save=lambda b: local_settings.save("browsers", b or None))
@@ -1795,19 +1800,20 @@ def main(argv=None) -> int:
     # directly they skip the brain (like "take a photo"); the brain can also write {{screen}}.
     if browser_link is not None:
         from .board_eyes import make_photo_describer
-        from .browser_link import BrowserHands, look_at_browser, spoken_yes
+        from .browser_errand import BrowserErrand
+        from .browser_link import look_at_browser, spoken_yes
         describe_screen = make_photo_describer(
             args.vision_backend, claude_model=args.vision_model,
             ollama_url=args.vision_url or os.environ.get("VISION_OLLAMA_URL", "http://localhost:11434"),
             ollama_model=args.vision_local_model or os.environ.get("VISION_OLLAMA_MODEL", "gemma4:31b"))
         browser_link.on_event = lambda kind, text: loop.on_event(kind, text)
 
-        def browser_tell(make) -> None:
+        def browser_tell(make, wait_s: float = 30.0) -> None:
             def work():
                 said = make()
                 if not said:
                     return
-                deadline = time.monotonic() + 30
+                deadline = time.monotonic() + wait_s
                 while time.monotonic() < deadline and not loop.announce(said):
                     time.sleep(0.3)
             threading.Thread(target=work, daemon=True, name="browser").start()
@@ -1815,21 +1821,23 @@ def main(argv=None) -> int:
         def browser_look(read: bool, question: str = "") -> None:
             browser_tell(lambda: look_at_browser(browser_link, describe_screen, read=read, question=question))
 
-        # Her hands: {{browser click 4}} and so on, one step at a time. A step that could buy, send,
-        # post or delete waits for the person's own spoken yes, heard here, never written by the brain.
-        hands = BrowserHands(browser_link)
-        actions.register("browser", lambda a: browser_tell(lambda: hands.run(a.name, a.args)))
+        # Browser tasks run in the background ({{browser find ...}}): she hears back only when one is
+        # done, needs something from the person, or needs their yes. A step that could buy, send,
+        # post or delete waits for the person's own spoken yes, heard here, never written by a model.
+        errand = BrowserErrand(browser_link, tell=lambda said: browser_tell(lambda: said, wait_s=300.0),
+                               model=args.browser_model, effort=args.browser_effort,
+                               on_event=lambda kind, text: loop.on_event(kind, text))
+        actions.register("browser", lambda a: browser_tell(lambda: errand.handle(a.name, a.args)))
 
         def browser_confirm(text: str) -> bool:
-            if not hands.waiting_for_yes:
+            if not errand.waiting_for_yes:
                 return False
             answer = spoken_yes(text)
             if answer is True:
                 loop.on_event("mode", "browser: the person said yes")
-                browser_tell(hands.confirm)
-                return True
+                return errand.yes()
             if answer is False:
-                hands.cancel()                             # the brain hears the no and answers it
+                errand.no()                                # the brain hears the no and answers it
             return False
         loop.confirm_hook = browser_confirm
 

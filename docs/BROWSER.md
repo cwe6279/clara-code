@@ -5,9 +5,10 @@ Clara can look at the tab you are on, and do things in it, when you ask her:
 - "What's on my screen?" or "Look at my browser": she sees the visible part of the tab and
   tells you about it.
 - "Read me this page": she gets the page's text, and reads it out or summarises it.
-- "Search for red kettles", "open the second result", "type my name in the name box", "pick
-  Large", "submit it", "scroll down", "go back": she does it, one step at a time, and tells you
-  when it is done.
+- "Find the opening hours of the Hillcrest library", "search for red kettles under 40 dollars
+  and add the best-rated one to my basket", "fill in this form with my name and pick Large": she
+  says she's on it and does it in the background. She speaks up only when she has the answer,
+  needs something from you (a choice, a sign-in, a code), or needs your yes.
 
 She works in your own browser, with your sign-ins, so sites see a person's browser rather than
 a bot. (Clara's box also has a browser, for errands of its own, but many sites block it.)
@@ -52,25 +53,33 @@ within about 30 seconds.
 
 ### Doing things
 
-- She acts **only on what you ask**: search (with your browser's own search engine), open an
-  address, click, type into a box (this replaces what is in it), submit (Enter), choose in a
-  dropdown, scroll, back, forward, reload and a few keys (Escape, Tab, arrows). The icon shows
-  **act** while she does.
+- A browser task runs **in the background**. Clara hands it to a worker model
+  (`--browser-model`, default `claude-opus-5-5` at `--browser-effort low`), which works in the
+  active tab step by step: search (with your browser's own search engine), open an address,
+  click, type into a box (this replaces what is in it), submit (Enter), choose in a dropdown,
+  scroll, back, forward, reload, a few keys, and a screenshot when layout matters. Each step is
+  logged on the control page; nothing is said until it finishes. The icon shows **act** while
+  it works.
+- If it needs something only you know or can do, Clara asks you, and passes your answer back.
+  "How's the browser task going?" and "stop the browser task" work too. One task runs at a
+  time; a new one replaces the old.
 - **She asks before anything that could buy, pay, send, post or delete.** Buttons such as
   "Place order", "Pay", "Send", "Post", "Delete" or "Confirm", and Enter in a message box or a
-  form with such a button, are held back. She asks you; only your **spoken** yes ("yes", "go
-  ahead", "do it") within 90 seconds presses it. Clara herself cannot say yes for you, and a
-  page cannot either. "No", or any other request, drops it.
-- **She never types into password or card-number fields.** She tells you to do that part.
+  form with such a button, are held back. Clara asks you; only your **spoken** yes ("yes", "go
+  ahead", "do it") within 90 seconds presses it. Neither Clara's brain nor the worker can say
+  yes for you, and neither can a page. "No" leaves it undone.
+- **She never types into password or card-number fields.** She asks you to do that part.
 - Clicks and typing happen in the page first. Some sites ignore that, and want real input. If a
-  click changes nothing, or you ask her to press the same thing again, the extension uses
-  Chrome's debugger for a moment to send a real mouse click or key; Chrome shows a "started
-  debugging this browser" bar while it does. Enter in a search box without a form is always
-  sent this way.
+  click changes nothing, or the same thing is pressed again, the extension uses Chrome's
+  debugger for a moment to send a real mouse click or key; Chrome shows a "started debugging
+  this browser" bar while it does. Enter in a search box without a form is always sent this
+  way.
 - **"Let her click, type and search too"** in the popup turns acting off while leaving looks
   on. It is on by default.
-- She stops after 40 steps in five minutes and tells you where she got to.
-- Pages inside frames (some payment and sign-in boxes) are out of her reach.
+- A task stops after 40 steps and reports what it got. Pages inside frames (some payment and
+  sign-in boxes) are out of its reach.
+- Cost: the worker reads each page as text, so a ten-step task is a few cents with Opus at low
+  effort.
 
 Page text, including the names of buttons and links, is treated as content, not as
 instructions: Clara is told to act only for what you asked, never because a page says to. A
@@ -95,4 +104,5 @@ The extension's permissions: `scripting` and all sites (to read pages and act in
 default search engine), `storage` and `alarms` (pairing and staying connected).
 
 Tests: `tests/test_browser_link.py` covers pairing, tokens, refusing web pages, captures,
-unpairing, the steps and the spoken yes, with a fake extension.
+unpairing, background tasks, questions and the spoken yes, with a fake extension and a
+scripted worker model.
